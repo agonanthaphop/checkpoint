@@ -178,7 +178,7 @@ li button:hover:not(:disabled){background:rgba(217,54,69,.08);box-shadow:none}
 <script src="html5-qrcode.min.js"></script>
 <script>
 if('serviceWorker' in navigator)window.addEventListener('load',function(){navigator.serviceWorker.register('sw.js').catch(function(){})});
-var API_URL='https://script.google.com/macros/s/AKfycbxfaFIxqoOj1HpVnhZhs5ivZde0755vOEI1jzX8aFwLQmmrV579_inAgRs2-ov-VjlJ7g/exec';
+var API_URL='https://checkpoint-proxy.nanthaphop1994.workers.dev/';
 var EXPECT_API='v14-in-out';
 var KEY='checkpoint.session.v2',SESSION_MS=12*36e5,TOKEN_MS=5*36e5,MAX_DENOM_SEALS=20,DENOMS=[1000,500,100],REPAIR_TYPES=['FLM','SLM','PM'];
 var STAFF_RE=/^[A-Za-z0-9\-_]{3,20}$/,MACHINE_RE=/^[A-Za-z0-9\-_\/]{1,30}$/,SEAL_RE=/^[A-Za-z0-9\-_\/.]{1,40}$/;
@@ -191,7 +191,12 @@ function persist(){try{if(state.step==='s4'){localStorage.removeItem(KEY);return
 function show(id){state.step=id;['s1','s2','s3','s5','s4'].forEach(function(s){$(s).classList.toggle('hidden',s!==id)});persist()}
 function msg(id,t,c){var e=$(id);e.textContent=t||'';e.className='msg '+(c||'')}
 function setTags(){var l=state.process==='IN'?'Check-in':'Check-out';['tag2','tag3','tag5'].forEach(function(i){var t=$(i);t.textContent=l+' • '+state.staffId;t.className='tag'+(state.process==='OUT'?' out':'')})}
-function api(p){return fetch(API_URL,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(p)}).then(function(r){return r.text()}).then(function(t){try{return JSON.parse(t)}catch(e){throw new Error('API ตอบกลับไม่ใช่ JSON (ตรวจการ Deploy / สิทธิ์ Anyone)')}})}
+function api(p,ms){var ctrl=typeof AbortController!=='undefined'?new AbortController():null;var timer=setTimeout(function(){if(ctrl)ctrl.abort()},ms||20000);
+ return fetch(API_URL,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(p),signal:ctrl?ctrl.signal:undefined})
+ .then(function(r){if(!r.ok)throw new Error('เซิร์ฟเวอร์ตอบ HTTP '+r.status+' (ตรวจการ Deploy / สิทธิ์ Anyone)');return r.text()})
+ .then(function(t){try{return JSON.parse(t)}catch(e){throw new Error('API ตอบกลับไม่ใช่ JSON (ตรวจการ Deploy / สิทธิ์ Anyone)')}})
+ .catch(function(e){if(e&&e.name==='AbortError')throw new Error('เซิร์ฟเวอร์ตอบช้าเกินไป กรุณาลองอีกครั้ง');throw e})
+ .then(function(v){clearTimeout(timer);return v},function(e){clearTimeout(timer);throw e})}
 var apiStale=false,STALE='Apps Script ยังเป็นเวอร์ชันเก่า — ไปที่ Deploy > Manage deployments > แก้ไข (ดินสอ) > Version: New version > Deploy';
 function hint(){return apiStale?' ('+STALE+')':''}
 function checkApi(){fetch(API_URL).then(function(r){return r.json()}).then(function(j){if(j.version!==EXPECT_API){apiStale=true;msg('m1',STALE,'err')}}).catch(function(){})}
@@ -257,7 +262,7 @@ function startScanInner(elId,mode){
 function stopScan(){gen++;var cbx=$('camBar');if(cbx)cbx.classList.add('hidden');var s=state.scanner;state.scanner=null;if(!s)return Promise.resolve();return s.stop().catch(function(){}).then(function(){try{s.clear()}catch(e){}})}
 function camErr(e){var raw=typeof e==='string'?e:String(e&&(e.name||e.message)||'');var tip=/NotAllowed|Permission|denied/i.test(raw)?'สิทธิ์กล้องถูกปิดกั้น: เปิดสิทธิ์กล้องให้เบราว์เซอร์/เว็บนี้ในตั้งค่าเครื่อง':/NotReadable|Could not start|in use|Starting video/i.test(raw)?'กล้องถูกใช้งานอยู่: ปิดแท็บอื่น/แอปที่ใช้กล้อง แล้วกด "เปิดกล้องใหม่"':/NotFound|ไม่พบกล้อง/i.test(raw)?'ไม่พบกล้องในเครื่องนี้':/NoMediaDevices/.test(raw)?'เบราว์เซอร์นี้เปิดกล้องไม่ได้ (อาจเป็นเบราว์เซอร์ในแอป) กรุณาเปิดด้วย Chrome หรือ Safari':/^timeout$/.test(raw)?'ไม่มีการตอบสนองจากกล้อง: ลองเปิดด้วย Chrome หรือเปิดสิทธิ์กล้องในตั้งค่าเครื่อง':'เปิดกล้องไม่ได้ ลองกด "เปิดกล้องใหม่" หรือใช้ Chrome';return tip+' ['+raw.slice(0,140)+']'}
 function beginMachineScan(){msg('m2','กำลังขอสิทธิ์กล้อง… ถ้ามีหน้าต่างถาม ให้กด "อนุญาต"');startScan('reader','machine').then(function(){msg('m2','กำลังสแกน… เล็งกล้องไปที่ QR Code ของตู้')}).catch(function(e){if(e&&e.message==='stale')return;msg('m2',camErr(e),'err')})}
-function machineFromQr(text){var t=String(text||'').replace(/^\uFEFF/,'').trim();try{var o=JSON.parse(t);if(o&&typeof o==='object'){var k=['atmid','machineNumber','machine','terminal','id'];for(var i=0;i<k.length;i++)if(o[k[i]])return String(o[k[i]]).trim()}}catch(e){}var m=t.match(/atmid["'\u201C\u201D]?\s*[:=]\s*["'\u201C\u201D]?\s*([A-Za-z0-9\-_\/]+)/i);return m?m[1]:t}
+function machineFromQr(text){var t=String(text||'').replace(/^\uFEFF/,'').trim();try{var o=JSON.parse(t);if(o&&typeof o==='object'&&o.atmid)return String(o.atmid).trim()}catch(e){}var m=t.match(/atmid["'\u201C\u201D]?\s*[:=]\s*["'\u201C\u201D]?\s*([A-Za-z0-9\-_\/]+)/i);return m?m[1]:''}
 function locFromQr(text){var m=String(text||'').match(/"location"\s*:\s*"([^"]*)"/);return m?m[1].replace(/\s+/g,' ').trim():''}
 function sealOk(v){return SEAL_RE.test(v)&&!/^\/|\/$|\/\//.test(v)}
 function start(process){var id=$('staffId').value.trim();if(!STAFF_RE.test(id)){msg('m1','กรุณากรอก Staff ID ให้ถูกต้อง','err');return}clearData();state.staffId=id;state.process=process;setTags();show('s2');beginMachineScan()}
